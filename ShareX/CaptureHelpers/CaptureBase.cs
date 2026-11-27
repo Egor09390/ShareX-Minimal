@@ -26,6 +26,7 @@
 using ShareX.HelpersLib;
 using System;
 using System.Drawing;
+using System.IO;
 using System.Threading.Tasks;
 
 namespace ShareX
@@ -148,7 +149,12 @@ namespace ShareX
                 {
                     using (metadata.Image)
                     {
-                        MinimalScreenshotProfile.Save(metadata.Image);
+                        string path = MinimalScreenshotProfile.Save(metadata.Image);
+                        if (path != null && taskSettings.AfterCaptureJob.HasFlag(AfterCaptureTasks.CopyImageToClipboard) &&
+                            ClipboardHelpers.CopyImage(metadata.Image, Path.GetFileName(path)))
+                        {
+                            DebugHelper.WriteLine("Image copied to clipboard.");
+                        }
                     }
 
                     return;

@@ -53,7 +53,15 @@ namespace ShareX.ScreenCaptureLib
             Format.B8G8R8A8_UNorm
         };
 
-        public static bool ApplyColorCorrection(Bitmap destination, Rectangle captureRectangle)
+        private static readonly Format[] sdrFormats = [Format.B8G8R8A8_UNorm];
+
+        public static bool ApplyColorCorrection(Bitmap destination, Rectangle captureRectangle) =>
+            CaptureOutputs(destination, captureRectangle, desktopDuplication: false, correctHdr: true);
+
+        internal static bool ApplyDesktopDuplication(Bitmap destination, Rectangle captureRectangle, bool correctHdr) =>
+            CaptureOutputs(destination, captureRectangle, desktopDuplication: true, correctHdr);
+
+        private static bool CaptureOutputs(Bitmap destination, Rectangle captureRectangle, bool desktopDuplication, bool correctHdr)
         {
             using IDXGIFactory1 factory = Vortice.DXGI.DXGI.CreateDXGIFactory1<IDXGIFactory1>();
             bool corrected = false;
@@ -67,14 +75,15 @@ namespace ShareX.ScreenCaptureLib
 
                 using (adapter)
                 {
-                    corrected |= ApplyAdapterColorCorrection(adapter, destination, captureRectangle);
+                    corrected |= CaptureAdapterOutputs(adapter, destination, captureRectangle, desktopDuplication, correctHdr);
                 }
             }
 
             return corrected;
         }
 
-        private static bool ApplyAdapterColorCorrection(IDXGIAdapter1 adapter, Bitmap destination, Rectangle captureRectangle)
+        private static bool CaptureAdapterOutputs(IDXGIAdapter1 adapter, Bitmap destination, Rectangle captureRectangle,
+            bool desktopDuplication, bool correctHdr)
         {
             ID3D11Device device = null;
             ID3D11DeviceContext deviceContext = null;
@@ -97,7 +106,9 @@ namespace ShareX.ScreenCaptureLib
                             OutputDescription1 outputDescription = output6.Description1;
                             Rectangle outputBounds = GetOutputBounds(outputDescription);
 
-                            if (!IsHdrOutput(outputDescription) || !captureRectangle.IntersectsWith(outputBounds))
+                            bool hdr = IsHdrOutput(outputDescription);
+                            if (!outputDescription.AttachedToDesktop || (!desktopDuplication && !hdr) ||
+                                !captureRectangle.IntersectsWith(outputBounds))
                             {
                                 continue;
                             }
@@ -111,7 +122,8 @@ namespace ShareX.ScreenCaptureLib
                                 }
                             }
 
-                            using CapturedOutput capturedOutput = CaptureOutput(output, outputDescription, device, deviceContext);
+                            using CapturedOutput capturedOutput = CaptureOutput(output, outputDescription, device, deviceContext,
+                                desktopDuplication, correctHdr && hdr);
 
                             if (capturedOutput != null)
                             {
@@ -121,7 +133,7 @@ namespace ShareX.ScreenCaptureLib
                         }
                         catch (Exception e)
                         {
-                            DebugHelper.WriteException(e, "HDR capture failed for a display output.");
+                            DebugHelper.WriteException(e, "DXGI capture failed for a display output.");
                         }
                     }
                 }
@@ -136,17 +148,17 @@ namespace ShareX.ScreenCaptureLib
         }
 
         private static CapturedOutput CaptureOutput(IDXGIOutput output, OutputDescription1 outputDescription,
-            ID3D11Device device, ID3D11DeviceContext deviceContext)
+            ID3D11Device device, ID3D11DeviceContext deviceContext, bool desktopDuplication, bool correctHdr)
         {
             using IDXGIOutput5 output5 = output.QueryInterface<IDXGIOutput5>();
-            using IDXGIOutputDuplication duplication = output5.DuplicateOutput1(device, supportedFormats);
+            using IDXGIOutputDuplication duplication = output5.DuplicateOutput1(device, correctHdr ? supportedFormats : sdrFormats);
 
             IDXGIResource desktopResource = null;
             bool frameAcquired = false;
 
             try
             {
-                if (!TryAcquireDesktopFrame(duplication, out desktopResource))
+                if (!TryAcquireDesktopFrame(duplication, flushDwm: !desktopDuplication, out desktopResource))
                 {
                     return null;
                 }
@@ -156,8 +168,9 @@ namespace ShareX.ScreenCaptureLib
                 using (ID3D11Texture2D desktopTexture = desktopResource.QueryInterface<ID3D11Texture2D>())
                 {
                     Texture2DDescription textureDescription = desktopTexture.Description;
+                    bool sdrCapture = desktopDuplication && textureDescription.Format == Format.B8G8R8A8_UNorm;
 
-                    if (textureDescription.Format != Format.R16G16B16A16_Float &&
+                    if (!sdrCapture && textureDescription.Format != Format.R16G16B16A16_Float &&
                         textureDescription.Format != Format.R10G10B10A2_UNorm)
                     {
                         return null;
@@ -180,21 +193,32 @@ namespace ShareX.ScreenCaptureLib
 
                     try
                     {
-                        float sdrWhiteScale = DisplayConfigHelper.GetSdrWhiteScale(outputDescription.DeviceName);
-                        float peakNits = GetPeakNits(outputDescription);
                         Bitmap toneMappedBitmap = null;
                         Bitmap sdrReferenceBitmap = null;
 
-                        try
+                        if (sdrCapture)
                         {
-                            toneMappedBitmap = ConvertWithWindowsToneMapper(mapped, textureDescription);
-                            sdrReferenceBitmap = ConvertToSdrReference(mapped, textureDescription, sdrWhiteScale);
+                            toneMappedBitmap = CopyBgraFrame(mapped, textureDescription);
                         }
-                        catch
+                        else
                         {
-                            toneMappedBitmap?.Dispose();
-                            sdrReferenceBitmap?.Dispose();
-                            toneMappedBitmap = ConvertToSrgb(mapped, textureDescription, sdrWhiteScale, peakNits);
+                            float sdrWhiteScale = DisplayConfigHelper.GetSdrWhiteScale(outputDescription.DeviceName);
+                            float peakNits = GetPeakNits(outputDescription);
+
+                            try
+                            {
+                                toneMappedBitmap = ConvertWithWindowsToneMapper(mapped, textureDescription);
+                                if (!desktopDuplication)
+                                {
+                                    sdrReferenceBitmap = ConvertToSdrReference(mapped, textureDescription, sdrWhiteScale);
+                                }
+                            }
+                            catch
+                            {
+                                toneMappedBitmap?.Dispose();
+                                sdrReferenceBitmap?.Dispose();
+                                toneMappedBitmap = ConvertToSrgb(mapped, textureDescription, sdrWhiteScale, peakNits);
+                            }
                         }
 
                         CapturedOutput capturedOutput = new CapturedOutput(toneMappedBitmap, sdrReferenceBitmap);
@@ -233,7 +257,7 @@ namespace ShareX.ScreenCaptureLib
             }
         }
 
-        private static bool TryAcquireDesktopFrame(IDXGIOutputDuplication duplication, out IDXGIResource desktopResource)
+        private static bool TryAcquireDesktopFrame(IDXGIOutputDuplication duplication, bool flushDwm, out IDXGIResource desktopResource)
         {
             desktopResource = null;
 
@@ -241,7 +265,10 @@ namespace ShareX.ScreenCaptureLib
             {
                 // A newly created duplication can initially report a pointer-only update. Its texture does not
                 // contain a desktop image yet, so presenting it would make the region capture entirely black.
-                DwmFlush();
+                if (flushDwm)
+                {
+                    DwmFlush();
+                }
 
                 if (duplication.AcquireNextFrame(FrameAcquireTimeout, out OutduplFrameInfo frameInfo,
                     out desktopResource).Failure)
@@ -260,6 +287,23 @@ namespace ShareX.ScreenCaptureLib
             }
 
             return false;
+        }
+
+        private static unsafe Bitmap CopyBgraFrame(MappedSubresource mapped, Texture2DDescription description)
+        {
+            int width = checked((int)description.Width);
+            int height = checked((int)description.Height);
+            Bitmap bitmap = new(width, height, SKColorType.Bgra8888, SKAlphaType.Opaque);
+            byte* pixels = (byte*)bitmap.GetPixels();
+            for (int y = 0; y < height; y++)
+            {
+                byte* source = (byte*)mapped.DataPointer + y * mapped.RowPitch;
+                byte* target = pixels + y * bitmap.RowBytes;
+                Buffer.MemoryCopy(source, target, bitmap.RowBytes, width * 4);
+            }
+
+            bitmap.NotifyPixelsChanged();
+            return bitmap;
         }
 
         private static unsafe Bitmap ConvertWithWindowsToneMapper(MappedSubresource mapped,

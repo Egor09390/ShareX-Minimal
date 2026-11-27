@@ -1,4 +1,4 @@
-﻿#region License Information (GPL v3)
+#region License Information (GPL v3)
 
 /*
     ShareX - A program that allows you to take screenshots and share any file type
@@ -24,7 +24,9 @@
 #endregion License Information (GPL v3)
 
 using ShareX.HelpersLib;
+using SkiaSharp;
 using System;
+using System.ComponentModel;
 using System.Drawing;
 using Bitmap = SkiaSharp.SKBitmap;
 
@@ -39,6 +41,7 @@ namespace ShareX.ScreenCaptureLib
         public int ShadowOffset { get; set; } = 20;
         public bool AutoHideTaskbar { get; set; } = false;
         public bool HDRScreenshotColorCorrection { get; set; } = false;
+        public bool PreferDesktopDuplication { get; set; }
 
         public Bitmap CaptureRectangle(Rectangle rect)
         {
@@ -123,36 +126,100 @@ namespace ShareX.ScreenCaptureLib
                 return null;
             }
 
-            if (HDRScreenshotColorCorrection)
+            if (PreferDesktopDuplication)
             {
-                Bitmap bitmap = CaptureRectangleGDI(handle, rect, false);
-
-                try
+                Bitmap directXBitmap = TryCaptureViaDesktopDuplication(handle, rect);
+                if (directXBitmap != null)
                 {
-                    HDRScreenCapture.ApplyColorCorrection(bitmap, rect);
+                    DrawCursor(directXBitmap, rect, captureCursor);
+                    return directXBitmap;
                 }
-                catch (Exception e)
-                {
-                    DebugHelper.WriteException(e, "HDR screenshot color correction failed.");
-                }
-
-                if (captureCursor)
-                {
-                    try
-                    {
-                        CursorData cursorData = new CursorData();
-                        cursorData.DrawCursor(bitmap, rect.Location);
-                    }
-                    catch (Exception e)
-                    {
-                        DebugHelper.WriteException(e, "Cursor capture failed.");
-                    }
-                }
-
-                return bitmap;
             }
 
-            return CaptureRectangleGDI(handle, rect, captureCursor);
+            if (!HDRScreenshotColorCorrection)
+            {
+                return CaptureRectangleGDI(handle, rect, captureCursor);
+            }
+
+            Bitmap hdrBitmap = CaptureRectangleWithHdrCorrection(handle, rect);
+            DrawCursor(hdrBitmap, rect, captureCursor);
+            return hdrBitmap;
+        }
+
+        private Bitmap CaptureRectangleWithHdrCorrection(IntPtr handle, Rectangle rect)
+        {
+            Bitmap bitmap = CaptureRectangleGDI(handle, rect, false);
+            if (HDRScreenshotColorCorrection)
+            {
+                try { HDRScreenCapture.ApplyColorCorrection(bitmap, rect); }
+                catch (Exception e) { DebugHelper.WriteException(e, "HDR screenshot color correction failed."); }
+            }
+
+            return bitmap;
+        }
+
+        private Bitmap TryCaptureViaDesktopDuplication(IntPtr desktopWindow, Rectangle rect)
+        {
+            // A game can keep presenting to its monitor while GDI sees the desktop behind it.
+            // Take the game monitor first. Keep the other monitors in a full-desktop capture.
+            Rectangle foregroundMonitor = CaptureHelpers.GetScreenBounds(NativeMethods.GetForegroundWindow(), false);
+            Rectangle directXArea = Rectangle.Intersect(rect, foregroundMonitor);
+            if (directXArea.Width <= 0 || directXArea.Height <= 0)
+            {
+                return null;
+            }
+
+            Bitmap directXBitmap = SkiaImageHelpers.CreateBitmap(directXArea.Width, directXArea.Height);
+            bool captured;
+            try
+            {
+                captured = HDRScreenCapture.ApplyDesktopDuplication(directXBitmap, directXArea, HDRScreenshotColorCorrection);
+            }
+            catch (Exception ex)
+            {
+                DebugHelper.WriteException(ex, "DXGI desktop capture unavailable.");
+                captured = false;
+            }
+
+            if (!captured)
+            {
+                directXBitmap.Dispose();
+                DebugHelper.WriteLine("DXGI desktop capture did not return a frame. Falling back to GDI.");
+                return null;
+            }
+
+            DebugHelper.WriteLine("Captured foreground display via DXGI Desktop Duplication.");
+            if (directXArea == rect)
+            {
+                return directXBitmap;
+            }
+
+            using (directXBitmap)
+            {
+                Bitmap desktop;
+                try
+                {
+                    desktop = CaptureRectangleWithHdrCorrection(desktopWindow, rect);
+                }
+                catch (Win32Exception ex)
+                {
+                    DebugHelper.WriteException(ex, "GDI capture unavailable for the surrounding desktop.");
+                    desktop = SkiaImageHelpers.CreateBitmap(rect.Width, rect.Height, Color.Black);
+                }
+
+                using SKCanvas canvas = new(desktop);
+                canvas.DrawBitmap(directXBitmap, directXArea.X - rect.X, directXArea.Y - rect.Y);
+                return desktop;
+            }
+        }
+
+        private static void DrawCursor(Bitmap bitmap, Rectangle rect, bool captureCursor)
+        {
+            if (captureCursor)
+            {
+                try { new CursorData().DrawCursor(bitmap, rect.Location); }
+                catch (Exception ex) { DebugHelper.WriteException(ex, "Cursor capture failed."); }
+            }
         }
 
         private Bitmap CaptureRectangleGDI(IntPtr handle, Rectangle rect, bool captureCursor)

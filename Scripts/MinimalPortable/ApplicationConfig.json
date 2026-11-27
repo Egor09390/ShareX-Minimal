@@ -12,7 +12,7 @@
   "SaveImageSubFolderPattern": "",
   "HistorySaveTasks": false,
   "DefaultTaskSettings": {
-    "AfterCaptureJob": "SaveImageToFile",
+    "AfterCaptureJob": "CopyImageToClipboard, SaveImageToFile",
     "AfterUploadJob": "None",
     "GeneralSettings": {
       "PlaySoundAfterCapture": false,

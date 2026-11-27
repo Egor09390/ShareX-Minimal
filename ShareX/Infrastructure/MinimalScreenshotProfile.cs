@@ -61,7 +61,7 @@ internal static class MinimalScreenshotProfile
         }
     }
 
-    internal static void Save(SKBitmap image)
+    internal static string? Save(SKBitmap image)
     {
         try
         {
@@ -74,7 +74,7 @@ internal static class MinimalScreenshotProfile
                 {
                     string path = NumberedScreenshotFile.WritePng(folder, png.SaveTo);
                     DebugHelper.WriteLine("Image saved to file: " + path);
-                    return;
+                    return path;
                 }
                 catch (DirectoryNotFoundException) when (!Directory.Exists(folder))
                 {
@@ -88,5 +88,7 @@ internal static class MinimalScreenshotProfile
             MessageBox.Show($"Не удалось сохранить скриншот.\n{ex.Message}", "ShareX Minimal",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
+
+        return null;
     }
 }
