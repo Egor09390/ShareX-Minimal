@@ -2324,6 +2324,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void OnClosing(object? sender, WindowClosingEventArgs e)
     {
+        if (!_allowClose && MinimalScreenshotProfile.Enabled)
+        {
+            e.Cancel = true;
+            MainWindowIntegration.Hide();
+            SettingManager.SaveAllSettingsAsync();
+            return;
+        }
+
         if (!_allowClose && ApplicationState.Settings.ShowTray)
         {
             e.Cancel = true;

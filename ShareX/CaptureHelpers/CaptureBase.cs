@@ -1,4 +1,4 @@
-﻿#region License Information (GPL v3)
+#region License Information (GPL v3)
 
 /*
     ShareX - A program that allows you to take screenshots and share any file type
@@ -58,6 +58,11 @@ namespace ShareX
         {
             try
             {
+                if (MinimalScreenshotProfile.Enabled && MinimalScreenshotProfile.EnsureFolder() == null)
+                {
+                    return;
+                }
+
                 if (taskSettings.CaptureSettings.ScreenshotDelay > 0)
                 {
                     int delay = (int)(taskSettings.CaptureSettings.ScreenshotDelay * 1000);
@@ -139,6 +144,16 @@ namespace ShareX
         {
             if (metadata != null && metadata.Image != null)
             {
+                if (MinimalScreenshotProfile.Enabled)
+                {
+                    using (metadata.Image)
+                    {
+                        MinimalScreenshotProfile.Save(metadata.Image);
+                    }
+
+                    return;
+                }
+
                 TaskHelpers.PlayNotificationSoundAsync(NotificationSound.Capture, taskSettings);
 
                 if (taskSettings.AfterCaptureJob.HasFlag(AfterCaptureTasks.AnnotateImage) && !AllowAnnotation)

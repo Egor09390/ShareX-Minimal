@@ -69,6 +69,11 @@ internal static class AppPaths
     {
         get
         {
+            if (MinimalScreenshotProfile.Enabled)
+            {
+                return MinimalScreenshotProfile.Folder;
+            }
+
             if (ApplicationState.SettingsOrNull is { UseCustomScreenshotsPath: true } settings)
             {
                 string primaryPath = settings.CustomScreenshotsPath;

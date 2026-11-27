@@ -100,7 +100,10 @@ internal static class PersonalPathManager
         {
             FileHelpers.CreateDirectory(SettingManager.BackupFolder);
             FileHelpers.CreateDirectory(AppPaths.ImageEffectsFolder);
-            FileHelpers.CreateDirectory(AppPaths.ScreenshotsParentFolder);
+            if (!MinimalScreenshotProfile.Enabled)
+            {
+                FileHelpers.CreateDirectory(AppPaths.ScreenshotsParentFolder);
+            }
         }
     }
 

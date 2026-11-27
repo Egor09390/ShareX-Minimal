@@ -1,0 +1,42 @@
+{
+  "ApplicationVersion": "22.4.0",
+  "ShowStartScreen": false,
+  "ShowIconPackPrompt": false,
+  "ShowTray": false,
+  "SilentRun": true,
+  "TrayIconProgressEnabled": false,
+  "TaskbarProgressEnabled": false,
+  "FirstTimeMinimizeToTray": false,
+  "AutoCheckUpdate": false,
+  "UseCustomScreenshotsPath": true,
+  "SaveImageSubFolderPattern": "",
+  "HistorySaveTasks": false,
+  "DefaultTaskSettings": {
+    "AfterCaptureJob": "SaveImageToFile",
+    "AfterUploadJob": "None",
+    "GeneralSettings": {
+      "PlaySoundAfterCapture": false,
+      "PlaySoundAfterUpload": false,
+      "PlaySoundAfterAction": false,
+      "ShowToastNotificationAfterTaskCompleted": false
+    },
+    "CaptureSettings": {
+      "ShowCursor": false,
+      "RegionCaptureOptions": {
+        "ShowInfo": false,
+        "ShowMagnifier": false,
+        "ShowCenterCrosshair": false,
+        "DetectWindows": false,
+        "DetectControls": false,
+        "QuickCapture": true,
+        "RegionCaptureActionRightClick": "CancelCapture",
+        "RegionCaptureActionMiddleClick": "None",
+        "RegionCaptureActionX1Click": "None",
+        "RegionCaptureActionX2Click": "None"
+      }
+    },
+    "AdvancedSettings": {
+      "RegionCaptureDisableAnnotation": true
+    }
+  }
+}

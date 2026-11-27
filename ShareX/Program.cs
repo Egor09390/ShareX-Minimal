@@ -137,8 +137,8 @@ internal static class Program
 
         await ApplicationSettingsRuntime.InitializeAsync(hotkeyHost);
 
-        bool showMainWindow = !(StartupOptions.SilentRun || ApplicationState.Settings.SilentRun) ||
-            !ApplicationState.Settings.ShowTray;
+        bool showMainWindow = !MinimalScreenshotProfile.Enabled &&
+            (!(StartupOptions.SilentRun || ApplicationState.Settings.SilentRun) || !ApplicationState.Settings.ShowTray);
         MainWindowIntegration.Initialize(hotkeyHost.TrayIconService, showMainWindow);
         SingleInstanceCommandRouter.MarkReady();
 
@@ -151,6 +151,11 @@ internal static class Program
         }
 
         IconPackPromptWindow.ShowOnceWithMainWindow();
+        if (MinimalScreenshotProfile.Enabled)
+        {
+            MinimalScreenshotProfile.EnsureFolder();
+        }
+
 
         DebugHelper.WriteLine("Startup time: {0} ms", _startTimer.ElapsedMilliseconds);
         await ApplicationCommandLine.ExecuteInitialAsync();
